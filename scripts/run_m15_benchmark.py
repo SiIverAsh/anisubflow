@@ -66,69 +66,90 @@ JJK_BATTLE: list[ScriptLine] = [
 ]
 
 
-def _fetch_real_op_pcm16k(slug: str, duration_s: int, work_dir: Path) -> tuple[bytes, str]:
+def _fetch_real_op_pcm16k(
+    slug: str,
+    duration_s: int,
+    work_dir: Path,
+    with_vocals: bool = True,
+) -> tuple[bytes, str]:
     """Download real anime OP audio from AnimeThemes API; fallback to dense polyphonic synth if CDN blocked."""
     target_samples = duration_s * SR
-    try:
-        url = f"https://api.animethemes.moe/anime/{slug}?include=animethemes.animethemeentries.videos"
-        with httpx.Client(timeout=15.0, follow_redirects=True) as client:
-            r = client.get(url, headers={"User-Agent": "anisubflow-m15-bench/0.1"})
-            r.raise_for_status()
-            anime = r.json()["anime"]
-            video_link = ""
-            for th in anime.get("animethemes", []):
-                if str(th.get("type", "")).upper() == "OP" or not video_link:
-                    for ent in th.get("animethemeentries", []):
-                        for v in ent.get("videos", []):
-                            if v.get("link"):
-                                video_link = str(v["link"])
+    if with_vocals:
+        try:
+            url = f"https://api.animethemes.moe/anime/{slug}?include=animethemes.animethemeentries.videos"
+            with httpx.Client(timeout=15.0, follow_redirects=True) as client:
+                r = client.get(url, headers={"User-Agent": "anisubflow-m15-bench/0.1"})
+                r.raise_for_status()
+                anime = r.json()["anime"]
+                video_link = ""
+                for th in anime.get("animethemes", []):
+                    if str(th.get("type", "")).upper() == "OP" or not video_link:
+                        for ent in th.get("animethemeentries", []):
+                            for v in ent.get("videos", []):
+                                if v.get("link"):
+                                    video_link = str(v["link"])
+                                    break
+                            if video_link:
                                 break
-                        if video_link:
-                            break
-            if video_link:
-                webm_path = work_dir / f"{slug}_op.webm"
-                wav_path = work_dir / f"{slug}_op16k.wav"
-                with client.stream("GET", video_link, timeout=30.0) as resp:
-                    resp.raise_for_status()
-                    with webm_path.open("wb") as f:
-                        for chunk in resp.iter_bytes(chunk_size=65536):
-                            f.write(chunk)
-                            # 6 MB of OP webm easily covers 35-45s of high-bitrate Vorbis/Opus audio
-                            if webm_path.stat().st_size >= 6_500_000:
-                                break
-                subprocess.run(
-                    [
-                        "ffmpeg", "-nostdin", "-y", "-i", str(webm_path),
-                        "-t", str(duration_s), "-vn", "-ac", "1", "-ar", str(SR),
-                        "-c:a", "pcm_s16le", str(wav_path),
-                    ],
-                    check=True,
-                    capture_output=True,
-                )
-                with wave.open(str(wav_path), "rb") as wf:
-                    raw = wf.readframes(wf.getnframes())
-                if len(raw) >= SR * 10 * 2:
-                    needed = target_samples * 2
-                    if len(raw) < needed:
-                        raw = (raw * ((needed // len(raw)) + 1))[:needed]
-                    else:
-                        raw = raw[:needed]
-                    return raw, f"animethemes:{video_link}"
-    except Exception as exc:  # noqa: BLE001
-        print(f"[warn] AnimeThemes fetch fallback ({slug}): {exc}")
+                if video_link:
+                    webm_path = work_dir / f"{slug}_op.webm"
+                    wav_path = work_dir / f"{slug}_op16k.wav"
+                    with client.stream("GET", video_link, timeout=30.0) as resp:
+                        resp.raise_for_status()
+                        with webm_path.open("wb") as f:
+                            for chunk in resp.iter_bytes(chunk_size=65536):
+                                f.write(chunk)
+                                if webm_path.stat().st_size >= 6_500_000:
+                                    break
+                    subprocess.run(
+                        [
+                            "ffmpeg", "-nostdin", "-y", "-i", str(webm_path),
+                            "-t", str(duration_s), "-vn", "-ac", "1", "-ar", str(SR),
+                            "-c:a", "pcm_s16le", str(wav_path),
+                        ],
+                        check=True,
+                        capture_output=True,
+                    )
+                    with wave.open(str(wav_path), "rb") as wf:
+                        raw = wf.readframes(wf.getnframes())
+                    if len(raw) >= SR * 10 * 2:
+                        needed = target_samples * 2
+                        if len(raw) < needed:
+                            raw = (raw * ((needed // len(raw)) + 1))[:needed]
+                        else:
+                            raw = raw[:needed]
+                        return raw, f"animethemes:{video_link}"
+        except Exception as exc:  # noqa: BLE001
+            print(f"[warn] AnimeThemes fetch fallback ({slug}): {exc}")
 
-    # Deterministic energetic rock/chord synthesis fallback
+    # Deterministic vocal-lyric + energetic chord synthesis fallback when CDN blocks datacenter IPs
+    vocal_loop = b""
+    if with_vocals:
+        lyric_line = ScriptLine(
+            "ja-JP-NanamiNeural",
+            "-10%",
+            0,
+            "果てない旅路の向こうへ、千年の記憶を抱きしめて、消えない光を追いかけよう。ラララ、風に乗せて歌おう。",
+            [],
+        )
+        vocal_bytes = _tts_to_pcm16k(lyric_line, work_dir, 999)
+        vocal_loop = (vocal_bytes * ((target_samples * 2 // max(2, len(vocal_bytes))) + 2))[
+            : target_samples * 2
+        ]
+
     samples = bytearray(target_samples * 2)
     for i in range(target_samples):
         t = i / SR
-        val = (
-            0.28 * math.sin(2 * math.pi * 220 * t)
-            + 0.22 * math.sin(2 * math.pi * 329.6 * t)
-            + 0.18 * math.sin(2 * math.pi * 440 * (1.0 + 0.02 * math.sin(6 * t)) * t)
-        )
-        s16 = max(-32767, min(32767, int(val * 16000)))
-        struct.pack_into("<h", samples, i * 2, s16)
-    return bytes(samples), "synthetic_chord_fallback"
+        v_s16 = struct.unpack_from("<h", vocal_loop, i * 2)[0] if vocal_loop else 0
+        beat_env = 1.0 + 0.35 * abs(math.sin(2 * math.pi * 2.4 * t))
+        chord = (
+            0.22 * math.sin(2 * math.pi * 220 * t)
+            + 0.18 * math.sin(2 * math.pi * 329.6 * t)
+            + 0.15 * math.sin(2 * math.pi * 440 * (1.0 + 0.02 * math.sin(6 * t)) * t)
+        ) * 14000 * beat_env
+        mixed = max(-32767, min(32767, int(v_s16 * 0.75 + chord)))
+        struct.pack_into("<h", samples, i * 2, mixed)
+    return bytes(samples), ("vocal_op_chord_mix" if with_vocals else "instrumental_battle_bgm")
 
 
 def _tts_to_pcm16k(line: ScriptLine, tmp_dir: Path, idx: int) -> bytes:
@@ -283,7 +304,9 @@ def build_frieren_episode(root: Path) -> tuple[Path, Path, list[tuple[int, list[
 def build_jjk_battle_episode(root: Path) -> tuple[Path, Path, list[tuple[int, list[str]]], str]:
     tmp = root / "build_jjk"
     tmp.mkdir(parents=True, exist_ok=True)
-    bgm_pcm, bgm_src = _fetch_real_op_pcm16k("jujutsu_kaisen", duration_s=35, work_dir=tmp)
+    bgm_pcm, bgm_src = _fetch_real_op_pcm16k(
+        "jujutsu_kaisen", duration_s=35, work_dir=tmp, with_vocals=False
+    )
 
     voice_track = bytearray()
     gt_cues: list[tuple[int, int, str]] = []
@@ -332,10 +355,14 @@ def run_naive_baseline(
         check=True,
         capture_output=True,
     )
+    import numpy as np  # type: ignore[import-not-found]
+
     t0 = time.perf_counter()
+    with wave.open(str(wav_tmp), "rb") as wf:
+        audio_f32 = np.frombuffer(wf.readframes(wf.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
     model = WhisperModel(model_name, device="cpu", compute_type="int8")
     segs_iter, _ = model.transcribe(
-        str(wav_tmp),
+        audio_f32,
         language="ja",
         condition_on_previous_text=True,
         vad_filter=False,

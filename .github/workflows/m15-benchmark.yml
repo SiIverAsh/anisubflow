@@ -28,7 +28,7 @@ jobs:
 
       - name: Install anisubflow with ASR extras
         run: |
-          uv venv
+          uv venv --python 3.12
           uv pip install -e ".[asr,dev]" edge-tts gtts
           ./.venv/bin/pytest -q
 
