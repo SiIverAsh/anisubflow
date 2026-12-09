@@ -12,7 +12,7 @@
 | **4. 滑窗两步精翻** | 逐句机翻断裂、LLM 漏行并轴错位 | `前5句只读参考 + 15句强ID绑定 + 后3句原文预览`，同音专名纠错 + 18 字内字幕化精翻；不对齐自动降级 `5→1` 重试，**逐批实时 fsync 落盘 `.jsonl`** |
 | **5. 双语 + 振假名 ASS** | 白字 `.srt` 丑、微间隙闪轴 | `pysubs2` 1080p 双层描边中下双语（Layer 隔离防跳轴）、`<150ms` 闪轴自动吸附、内置 `--furigana`（`pykakasi` 送假名剥离注音），**原视频零修改** |
 
-架构与算力调优详见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
+架构与算力调优详见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，真番 AB 量化回测与校准数据详见 [`docs/M1_5_BENCHMARK.md`](docs/M1_5_BENCHMARK.md)。
 
 ## 快速上手 (Windows PowerShell)
 
@@ -30,4 +30,7 @@ $env:DEEPSEEK_API_KEY = "sk-..."
 
 # 4. 查看目录批处理三大指标（进度、完整性、费用与更新时间）
 .\.venv\Scripts\python.exe -m anisubflow.cli status "D:\Anime"
+
+# 5. 对照人工参考字幕运行 Ground-Truth 量化评测（Recall / Precision / 首尾字毫秒误差）
+.\.venv\Scripts\python.exe -m anisubflow.cli benchmark "ep01.zh-ja.ass" "ref.ja.vtt" --json
 ```
