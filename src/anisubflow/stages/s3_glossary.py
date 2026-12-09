@@ -28,7 +28,9 @@ def _resolve_romaji_to_native_ja(keyword: str, client: httpx.Client) -> str | No
     if not keyword or _CJK_OR_KANA_RE.search(keyword):
         return None
     query = (
-        "query ($s: String) { Media(search: $s, type: ANIME) { title { native romaji english } } }"
+        "query ($s: String) { "
+        "Media(search: $s, type: ANIME, sort: [SEARCH_MATCH, POPULARITY_DESC]) "
+        "{ title { native romaji english } } }"
     )
     try:
         resp = client.post(
@@ -40,7 +42,7 @@ def _resolve_romaji_to_native_ja(keyword: str, client: httpx.Client) -> str | No
             native = ((resp.json().get("data") or {}).get("Media") or {}).get("title") or {}
             ja = str(native.get("native") or "").strip()
             if ja:
-                return ja
+                return _SEASON_STRIP_RE.sub("", ja).strip() or ja
     except (httpx.HTTPError, ValueError, KeyError):
         return None
     return None

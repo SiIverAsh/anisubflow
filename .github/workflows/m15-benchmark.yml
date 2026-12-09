@@ -1,0 +1,52 @@
+name: M1.5 Real Anime AB Benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      asr_model:
+        description: "Faster-Whisper CTranslate2 model ID"
+        required: false
+        default: "deepdml/faster-whisper-large-v3-turbo-ct2"
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install FFmpeg and uv
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+
+      - name: Install anisubflow with ASR extras
+        run: |
+          uv venv
+          uv pip install -e ".[asr,dev]" edge-tts gtts
+          ./.venv/bin/pytest -q
+
+      - name: Execute M1.5 Ground-Truth AB Benchmark (Naive vs anisub-flow)
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+          HF_ENDPOINT: "https://huggingface.co"
+          M15_ASR_MODEL: ${{ inputs.asr_model || 'deepdml/faster-whisper-large-v3-turbo-ct2' }}
+          M15_OUT_DIR: ${{ runner.temp }}/m15_bench_out
+        run: |
+          ./.venv/bin/python scripts/run_m15_benchmark.py
+
+      - name: Upload Benchmark Report & Bilingual ASS Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: m15-benchmark-results
+          path: |
+            ${{ runner.temp }}/m15_bench_out/m15_benchmark_summary.json
+            ${{ runner.temp }}/m15_bench_out/*.ass
+            ${{ runner.temp }}/m15_bench_out/work_*/03_glossary.json
+          retention-days: 14

@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from anisubflow.config import PipelineConfig
+from anisubflow.eval import evaluate_subtitles
 from anisubflow.pipeline import collect_status_manifests, run_pipeline
 from anisubflow.stages.s3_glossary import fetch_bangumi_glossary, parse_anime_filename
 
@@ -64,6 +65,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_gl.add_argument("--bgm-id", type=int, default=None, help="指定 Bangumi Subject ID")
     p_gl.add_argument("--proxy", default=None, help="HTTP/SOCKS5 代理地址")
     p_gl.add_argument("-o", "--output", type=Path, default=None, help="保存词表 JSON 路径")
+
+    # --- `anisub benchmark` ---
+    p_bm = sub.add_parser("benchmark", help="对照人工 Ground-Truth 字幕计算召回率、准确率与起止毫秒偏差")
+    p_bm.add_argument("pred", type=Path, help="预测产出的 .ass / .jsonl / .srt 字幕路径")
+    p_bm.add_argument("ref", type=Path, help="人工参考 .vtt / .srt / .ass 字幕路径")
+    p_bm.add_argument("--name", default="", help="样本显示名称")
+    p_bm.add_argument("--json", action="store_true", help="以 JSON 格式输出指标")
 
     return parser
 
@@ -161,6 +169,18 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_status(args)
     if args.command == "glossary":
         return _cmd_glossary(args)
+    if args.command == "benchmark":
+        rep = evaluate_subtitles(args.pred, args.ref, sample_name=args.name)
+        if args.json:
+            print(json.dumps(rep.to_dict(), ensure_ascii=False, indent=2))
+        else:
+            print(
+                f"[{rep.sample_name}] Ref={rep.ref_lines} | Pred={rep.pred_lines} "
+                f"| Recall={rep.recall_pct}% | Precision={rep.precision_pct}% "
+                f"| MedΔStart={rep.median_start_err_ms}ms | MedΔEnd={rep.median_end_err_ms}ms "
+                f"| ZH≤20字={rep.zh_concise_le20_pct}%"
+            )
+        return 0
     return 1
 
 
