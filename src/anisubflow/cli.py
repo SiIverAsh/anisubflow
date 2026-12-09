@@ -46,6 +46,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     p_run.add_argument("--signs", action="store_true", help="开启关键帧切变检测 + ONNX 日语画面硬字顶部轴")
     p_run.add_argument("--no-bilingual-signs", action="store_true", help="顶部画面字仅输出中文译文")
+    p_run.add_argument("--diarize", action="store_true", help="开启轻量声纹聚类标记说话人切换 (S1/S2)")
     p_run.add_argument("--remote", default=None, help="远端 SSH 算力节点 (仅上传 ~8MB 压缩音轨跑 Stage 1-2)")
     p_run.add_argument("--remote-port", type=int, default=None, help="远端 SSH 端口")
     p_run.add_argument(
@@ -75,6 +76,23 @@ def _build_parser() -> argparse.ArgumentParser:
     p_bm.add_argument("--name", default="", help="样本显示名称")
     p_bm.add_argument("--json", action="store_true", help="以 JSON 格式输出指标")
 
+    # --- `anisub watch` ---
+    p_wt = sub.add_parser("watch", help="监听 Ani-RSS / qBittorrent 追番目录自动生成外挂双语 .ass")
+    p_wt.add_argument("dir", type=Path, help="要监听的追番下载目录路径")
+    p_wt.add_argument("--once", action="store_true", help="单次扫描并处理完当前已就绪新番后退出（适合下载完成回调钩子）")
+    p_wt.add_argument("--interval", type=float, default=15.0, help="常驻轮询间隔秒数 (默认 15s)")
+    p_wt.add_argument("--settle-seconds", type=float, default=10.0, help="文件大小稳定静默秒数，防半截抢跑 (默认 10s)")
+    p_wt.add_argument("--max-retries", type=int, default=3, help="单集断网报错最大重试次数 (默认 3)")
+    p_wt.add_argument("--model", default=None, help="Whisper 模型名或路径")
+    p_wt.add_argument("--furigana", action="store_true", help="开启日文汉字振假名注音")
+    p_wt.add_argument("--signs", action="store_true", help="开启关键帧画面硬字顶部注释轴")
+    p_wt.add_argument("--diarize", action="store_true", help="开启轻量声纹说话人聚类")
+    p_wt.add_argument("--skip-op-ed", action="store_true", help="跳过章节标记为 OP/ED 的区间")
+    p_wt.add_argument("--remote", default=None, help="远端 SSH 算力卸载节点")
+    p_wt.add_argument("--remote-port", type=int, default=None, help="远端 SSH 端口")
+    p_wt.add_argument("--dry-run-translate", action="store_true", help="跳过真实 LLM 请求，生成占位中文用于联调验收")
+    p_wt.add_argument("--overwrite", action="store_true", help="即使已有外挂字幕也重新生成")
+
     return parser
 
 
@@ -95,6 +113,7 @@ def _cmd_run(args: argparse.Namespace) -> int:
     cfg.ass.furigana_mode = args.furigana_mode
     cfg.signs.enabled = bool(args.signs)
     cfg.signs.bilingual_signs = not bool(args.no_bilingual_signs)
+    cfg.diarize.enabled = bool(args.diarize)
     if args.remote:
         cfg.remote.ssh_target = args.remote
     if args.remote_port is not None:
@@ -159,6 +178,36 @@ def _cmd_glossary(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_watch(args: argparse.Namespace) -> int:
+    from anisubflow.watch import DirectoryWatcher
+
+    cfg = PipelineConfig()
+    if args.model:
+        cfg.asr.model = args.model
+    cfg.ass.furigana = bool(args.furigana)
+    cfg.signs.enabled = bool(args.signs)
+    cfg.diarize.enabled = bool(args.diarize)
+    cfg.separation.skip_op_ed = bool(args.skip_op_ed)
+    if args.remote:
+        cfg.remote.ssh_target = args.remote
+    if args.remote_port is not None:
+        cfg.remote.ssh_port = args.remote_port
+    cfg.overwrite_output = bool(args.overwrite)
+
+    watcher = DirectoryWatcher(
+        watch_dir=args.dir,
+        cfg=cfg,
+        settle_seconds=args.settle_seconds,
+        max_retries=args.max_retries,
+        dry_run_translate=bool(args.dry_run_translate),
+    )
+    if args.once:
+        watcher.scan_and_process_once(wait_for_settle_in_once_mode=True)
+    else:
+        watcher.serve(poll_interval_s=args.interval)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -185,6 +234,8 @@ def main(argv: list[str] | None = None) -> int:
                 f"| ZH≤20字={rep.zh_concise_le20_pct}%"
             )
         return 0
+    if args.command == "watch":
+        return _cmd_watch(args)
     return 1
 
 

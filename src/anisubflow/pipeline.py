@@ -13,6 +13,7 @@ from anisubflow.models import (
 from anisubflow.remote.ssh_worker import offload_asr_via_ssh
 from anisubflow.stages.s1_preprocess import run_stage1_preprocess
 from anisubflow.stages.s2_transcribe import run_stage2_transcribe
+from anisubflow.stages.s2b_diarize import run_stage2b_diarize
 from anisubflow.stages.s3_glossary import run_stage3_glossary
 from anisubflow.stages.s3b_signs import run_stage3b_signs
 from anisubflow.stages.s4_translate import TranslationStats, run_stage4_translate
@@ -126,6 +127,15 @@ def run_pipeline(
     log_fn(f"  -> 共提取有效台词 {len(segments)} 句 (耗时 {manifest.asr_elapsed_s:.1f}s)")
     if stop_after == "s2":
         return manifest
+
+    if cfg.diarize.enabled and segments:
+        log_fn("[Stage 2b/5] 轻量声纹说话人无监督聚类...")
+        segments, spk_elapsed, spk_count = run_stage2b_diarize(
+            audio_for_asr, work_dir, segments, cfg
+        )
+        manifest.speakers_count = spk_count
+        manifest.save(state_path)
+        log_fn(f"  -> 识别出 {spk_count} 名独立说话人声纹簇 (耗时 {spk_elapsed:.2f}s)")
 
     # --- Stage 3: 3-tier character & term glossary resolution ---
     log_fn("[Stage 3/5] 角色与专名术语对齐 (L0 本地 -> L1 Bangumi -> L2 LLM 预扫)...")

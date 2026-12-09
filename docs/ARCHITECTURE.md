@@ -190,4 +190,4 @@ uv run anisub run "/data/anime/Episode01.mkv" --furigana
 | **M1 · MVP 核心管线（当前启动目标）** | 五阶段完整闭环 + JSONL 精确断点续跑 + 三级词表（含无代理 LLM 兜底）+ 远端 24 核 CPU 卸载/直跑 + `--furigana` 双语 `.ass` + 单元验收测试集 | ① 远端 24 核无卡环境下 24 分钟生肉 5 分钟内跑通全链路；② 断网强杀重跑零重复计费且 ID 100% 对齐；③ 产出 `.zh-ja.ass` 双层描边与振假名正常渲染，原视频零改动 |
 | **M2 · GPU 满血解锁（待显卡就位）** | `device="auto"` 实测激活 `BS-RoFormer` + `faster-whisper fp16` / `Kotoba-Whisper v2` + 可选本地 `SakuraLLM` | 单集总耗时压至 `< 60s`，OP/ED 与激烈战斗场景零尾部复读幻觉 |
 | **M3a · 关键帧画面硬字顶部轴（已完成）** | `s3b_signs.py`：`8×4` 网格局部切变驻留检测 + `±80ms` 边界精修 + `PP-OCRv6` ONNX 纯 CPU 日语识别 + 底部硬字幕/台标抑制 + `ZH-Sign/JP-Sign` (`Alignment=8`) 顶部轴（`--signs` 显式开启） | 标题卡/地名卡/手机短信检出率 100%，起止偏差 `≤120ms`，底部重合内嵌台词 0 误重 |
-| **M3b · 声纹聚类与追番守护** | `CAM++` 轻量声纹辅助多人对话区分 + `Ani-RSS / qBittorrent` 目录监听守护进程 (`anisub watch`) | 多人无画面混战不串主语，目录落盘新番自动挂出同名 `.ass` |
+| **M3b · 声纹聚类与追番守护（已完成）** | `s2b_diarize.py`（基频 `F0` + 声道共振峰倒谱凝聚聚类 `--diarize`）+ `watch.py`（`anisub watch` 写稳防抖、`.!qB/.part` 过滤、`duplicates/failures` 独立台账与重试队列） | 男女/多角色换人声纹聚类准确分离且单人独白零误切；目录落盘新番自动挂出同名 `.zh-ja.ass` |

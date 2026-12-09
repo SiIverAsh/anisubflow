@@ -226,6 +226,7 @@ class PipelineManifest:
     repaired_jsonl_lines: int = 0
     glossary_hits: int = 0
     signs_count: int = 0
+    speakers_count: int = 0
     snap_adjustments: int = 0
     asr_elapsed_s: float = 0.0
     signs_elapsed_s: float = 0.0

@@ -123,23 +123,39 @@ def _build_window_messages(
         "严禁合并相邻行、严禁遗漏任何 id，返回条数必须与待译列表完全一致！"
     )
 
+    has_speakers = any(bool(s.speaker) for s in current_batch)
+    spk_note = (
+        "（输入项含声纹聚类标签 `spk`，相同 `spk` 代表同一角色发声、切换 `spk` 代表换人接话，请据此推断省略的主语和对话人称，切勿将 `S1/S2` 写进译文）"
+        if has_speakers
+        else ""
+    )
     prev_str = (
-        "\n".join(f"[{s.id}] JA: {s.ja_text} | ZH: {s.zh}" for s in prev_context if s.zh)
+        "\n".join(
+            f"[{s.id}]{f'({s.speaker})' if s.speaker else ''} JA: {s.ja_text} | ZH: {s.zh}"
+            for s in prev_context
+            if s.zh
+        )
         or "（本集开头，无前文）"
     )
     next_str = (
-        "\n".join(f"[{s.id}] JA: {s.ja_raw}" for s in next_preview)
+        "\n".join(
+            f"[{s.id}]{f'({s.speaker})' if s.speaker else ''} JA: {s.ja_raw}"
+            for s in next_preview
+        )
         or "（本集结尾，无后文）"
     )
     target_payload = json.dumps(
-        [{"id": s.id, "ja": s.ja_raw} for s in current_batch],
+        [
+            ({"id": s.id, "spk": s.speaker, "ja": s.ja_raw} if s.speaker else {"id": s.id, "ja": s.ja_raw})
+            for s in current_batch
+        ],
         ensure_ascii=False,
     )
 
     user_prompt = (
         f"{glossary_block}\n\n"
         f"【前文已译参考（只读，切勿重复输出）】\n{prev_str}\n\n"
-        f"【当前待译批次（共 {len(current_batch)} 条，必须逐条按原 id 返回）】\n{target_payload}\n\n"
+        f"【当前待译批次（共 {len(current_batch)} 条，必须逐条按原 id 返回）{spk_note}】\n{target_payload}\n\n"
         f"【后文原文预览（只读，辅助判断倒装与未完句）】\n{next_str}"
     )
     return [

@@ -156,6 +156,14 @@ class ASSConfig:
 
 
 @dataclass(slots=True)
+class DiarizeConfig:
+    enabled: bool = False
+    max_speakers: int = 6
+    cosine_threshold: float = 0.72
+    onnx_model_path: str = ""
+
+
+@dataclass(slots=True)
 class SignsConfig:
     enabled: bool = False
     sample_fps: float = 2.0
@@ -182,6 +190,7 @@ class PipelineConfig:
     compute: ComputeConfig = field(default_factory=ComputeConfig)
     separation: SeparationConfig = field(default_factory=SeparationConfig)
     asr: ASRConfig = field(default_factory=ASRConfig)
+    diarize: DiarizeConfig = field(default_factory=DiarizeConfig)
     glossary: GlossaryConfig = field(default_factory=GlossaryConfig)
     llm: LLMConfig = field(default_factory=LLMConfig)
     ass: ASSConfig = field(default_factory=ASSConfig)
@@ -201,7 +210,17 @@ class PipelineConfig:
     def from_toml(cls, path: Path) -> PipelineConfig:
         cfg = cls()
         raw = tomllib.loads(path.read_text(encoding="utf-8"))
-        for section_name in ("compute", "separation", "asr", "glossary", "llm", "ass", "signs", "remote"):
+        for section_name in (
+            "compute",
+            "separation",
+            "asr",
+            "diarize",
+            "glossary",
+            "llm",
+            "ass",
+            "signs",
+            "remote",
+        ):
             sub = getattr(cfg, section_name)
             for k, v in raw.get(section_name, {}).items():
                 if hasattr(sub, k):
