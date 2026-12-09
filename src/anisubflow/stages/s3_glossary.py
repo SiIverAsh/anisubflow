@@ -163,11 +163,11 @@ def fetch_bangumi_glossary(
         if not isinstance(rel_chars, list):
             rel_chars = []
 
-        # Prioritize 主角 & 配角, cap at 16 to keep prompt crisp and API latency <1s
+        # Prioritize 主角 & 配角, cap at 28 to cover full-season supporting cast (e.g. Serie in Frieren)
         prioritized = sorted(
             rel_chars,
             key=lambda c: 0 if str(c.get("relation", "")) == "主角" else (1 if str(c.get("relation", "")) == "配角" else 2),
-        )[:16]
+        )[:28]
 
         def fetch_detail(rel_item: dict[str, Any]) -> CharacterEntry | None:
             cid = rel_item.get("id")

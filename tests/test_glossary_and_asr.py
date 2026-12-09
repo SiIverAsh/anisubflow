@@ -25,7 +25,8 @@ def test_macro_chunks_skip_op_ed_and_pack_islands() -> None:
     sr = 16000
     spans = [
         {"start": 5 * sr, "end": 12 * sr},       # Pre-OP dialogue
-        {"start": 20 * sr, "end": 85 * sr},      # Inside OP [15s..105s] -> skipped when skip_op_ed=True
+        # VAD padding straddles OP boundaries [15s..105s] by 200ms on both ends -> must still be stripped!
+        {"start": int(14.85 * sr), "end": int(105.18 * sr)},
         {"start": 110 * sr, "end": 125 * sr},    # Part A line 1
         {"start": 125 * sr + 8000, "end": 140 * sr},  # 0.5s gap -> merged with Part A line 1
     ]
@@ -72,7 +73,7 @@ def test_hallucination_guard_filters_ending_boilerplate_and_loops() -> None:
 
 def test_compute_plan_24_core_and_ssh_endpoint_parser() -> None:
     device, ctype, workers, threads = resolve_compute_plan(device_pref="cpu", cpu_count=24)
-    assert (device, ctype, workers, threads) == ("cpu", "int8", 3, 8)
+    assert (device, ctype, workers, threads) == ("cpu", "int8", 2, 8)
 
     host, port = parse_ssh_endpoint("ssh -CAXY demo.user@gate.example.com -p 2202")
     assert host == "demo.user@gate.example.com"

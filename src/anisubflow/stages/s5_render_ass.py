@@ -66,9 +66,14 @@ def format_jp_with_inline_furigana(text: str, ruby_font_size: int = 20) -> str:
 
     tokens = _get_kakasi().convert(text)
     parts: list[str] = []
-    for tok in tokens:
+    for idx, tok in enumerate(tokens):
         orig = str(tok.get("orig", ""))
         hira = str(tok.get("hira", ""))
+        # Fix common pykakasi context blindspots in anime dialogue (honorific 様 -> さま, 今日は + clause -> きょう)
+        if orig == "様" and hira == "よう" and idx > 0:
+            hira = "さま"
+        elif orig == "今日" and hira == "こんにち" and idx + 1 < len(tokens):
+            hira = "きょう"
         prefix, core, reading, suffix = split_okurigana(orig, hira)
         if core and reading:
             parts.append(f"{prefix}{core}{{\\fs{ruby_font_size}}}({reading}){{\\rJP-Sub}}{suffix}")

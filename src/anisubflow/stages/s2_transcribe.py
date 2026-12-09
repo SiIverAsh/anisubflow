@@ -26,6 +26,33 @@ _HALLUCINATION_PATTERNS = [
 ]
 
 _CLAUSE_BREAK_CHARS = frozenset("。！？!?、…")
+_SENTENCE_END_CHARS = frozenset("。！？!?")
+
+
+def _subtract_skip_spans(
+    s_samp: int,
+    e_samp: int,
+    skip_spans_ms: list[tuple[int, int]] | None,
+) -> list[tuple[int, int]]:
+    """Subtract OP/ED intervals [op_s, op_e] from a VAD span even when VAD padding straddles boundaries."""
+    if not skip_spans_ms:
+        return [(s_samp, e_samp)]
+
+    pieces = [(s_samp, e_samp)]
+    for op_s_ms, op_e_ms in skip_spans_ms:
+        op_s = round(op_s_ms * SAMPLE_RATE / 1000.0)
+        op_e = round(op_e_ms * SAMPLE_RATE / 1000.0)
+        next_pieces: list[tuple[int, int]] = []
+        for a, b in pieces:
+            if b <= op_s or a >= op_e:
+                next_pieces.append((a, b))
+            else:
+                if a < op_s and (op_s - a) >= int(0.25 * SAMPLE_RATE):
+                    next_pieces.append((a, op_s))
+                if b > op_e and (b - op_e) >= int(0.25 * SAMPLE_RATE):
+                    next_pieces.append((op_e, b))
+        pieces = next_pieces
+    return pieces
 
 
 @dataclass(slots=True)
@@ -73,12 +100,7 @@ def group_vad_into_macro_chunks(
         e_samp = int(sp["end"])
         if e_samp <= s_samp:
             continue
-        if skip_spans_ms:
-            s_ms = round(s_samp * 1000.0 / SAMPLE_RATE)
-            e_ms = round(e_samp * 1000.0 / SAMPLE_RATE)
-            if any(s_ms >= op_s and e_ms <= op_e for op_s, op_e in skip_spans_ms):
-                continue
-        filtered.append((s_samp, e_samp))
+        filtered.extend(_subtract_skip_spans(s_samp, e_samp, skip_spans_ms))
 
     if not filtered:
         return []
@@ -153,10 +175,13 @@ def clamp_and_regroup_words(
             cur_text = "".join(x.word for x in buf).strip()
             cur_dur = prev.end_ms - buf[0].start_ms
             ends_clause = bool(cur_text and cur_text[-1] in _CLAUSE_BREAK_CHARS)
+            ends_sentence = bool(cur_text and cur_text[-1] in _SENTENCE_END_CHARS)
+            next_token = w.word.strip()
 
             if (
-                (gap >= pause_split_ms and len(cur_text) >= 6)
-                or len(cur_text) + len(w.word.strip()) > max_chars_ja
+                (ends_sentence and len(cur_text) >= 3 and next_token not in _CLAUSE_BREAK_CHARS)
+                or (gap >= pause_split_ms and len(cur_text) >= 5)
+                or len(cur_text) + len(next_token) > max_chars_ja
                 or (cur_dur >= max_duration_ms and (gap >= 140 or ends_clause))
                 or (ends_clause and len(cur_text) >= 14 and gap >= 120)
             ):

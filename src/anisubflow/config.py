@@ -43,13 +43,12 @@ def resolve_compute_plan(
     if device == "cuda":
         return device, compute_type, 1, min(8, cores)
 
-    if cores >= 20:
-        workers = 3
-    elif cores >= 12:
+    if cores >= 16:
         workers = 2
+        threads_per_worker = min(8, cores // 2)
     else:
         workers = 1
-    threads_per_worker = max(1, cores // workers)
+        threads_per_worker = min(8, max(1, cores))
     return device, compute_type, workers, threads_per_worker
 
 
@@ -99,7 +98,7 @@ class ASRConfig:
     vad_threshold: float = 0.45
     min_speech_duration_ms: int = 180
     min_silence_duration_ms: int = 300
-    speech_pad_ms: int = 220
+    speech_pad_ms: int = 140
     macro_chunk_silence_s: float = 1.2
     macro_chunk_target_s: float = 45.0
     max_chars_ja: int = 26

@@ -174,25 +174,33 @@ def evaluate_subtitles(
     end_errors: list[float] = []
 
     for r in refs:
+        r_dur = max(1, r.end_ms - r.start_ms)
+        min_ov = min(140, max(40, round(0.25 * r_dur)))
         overlapping = [
             p
             for p in preds
-            if min(p.end_ms + collar_ms, r.end_ms + collar_ms)
-            - max(p.start_ms - collar_ms, r.start_ms - collar_ms)
-            >= 200
-            and p.end_ms >= r.start_ms - collar_ms
-            and p.start_ms <= r.end_ms + collar_ms
+            if (min(p.end_ms, r.end_ms) - max(p.start_ms, r.start_ms)) >= min_ov
         ]
+        if not overlapping:
+            overlapping = [
+                p
+                for p in preds
+                if r_dur < 500
+                and p.end_ms > r.start_ms - 150
+                and p.start_ms < r.end_ms + 150
+            ]
         if overlapping:
             covered_refs += 1
-            # Compare utterance group onset/offset against human reference onset/offset
             start_errors.append(float(abs(overlapping[0].start_ms - r.start_ms)))
             end_errors.append(float(abs(overlapping[-1].end_ms - r.end_ms)))
 
     valid_preds = 0
     for p in preds:
+        p_dur = max(1, p.end_ms - p.start_ms)
+        min_p_ov = min(120, max(40, round(0.2 * p_dur)))
         has_ref = any(
-            p.end_ms >= r.start_ms - collar_ms and p.start_ms <= r.end_ms + collar_ms
+            (min(p.end_ms, r.end_ms) - max(p.start_ms, r.start_ms)) >= min_p_ov
+            or (p_dur < 500 and p.end_ms > r.start_ms - collar_ms and p.start_ms < r.end_ms + collar_ms)
             for r in refs
         )
         if has_ref:
