@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.anisub/
+.spec-verifier/
+.env
+*.wav
+*.flac
+*.mp4
+*.mkv
+*.ass
+!tests/fixtures/*.ass

@@ -1,0 +1,49 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "anisubflow"
+version = "0.1.0"
+description = "Automated bilingual (.zh-ja.ass) anime subtitle pipeline with anti-BGM VAD/ASR, Bangumi character glossary alignment, sliding-window LLM translation, and optional furigana."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "SiIverAsh" }]
+dependencies = [
+    "anitopy>=2.1.1",
+    "av>=12.0.0; sys_platform == 'win32'",
+    "httpx[socks]>=0.27.0",
+    "pykakasi>=2.3.0",
+    "pysubs2>=1.7.0",
+]
+
+[project.optional-dependencies]
+asr = [
+    "faster-whisper>=1.1.0",
+    "numpy>=1.26.0",
+]
+sep = [
+    "audio-separator[cpu]>=0.24.0",
+]
+sep-gpu = [
+    "audio-separator[gpu]>=0.24.0",
+]
+dev = [
+    "pytest>=8.0.0",
+    "ruff>=0.6.0",
+]
+
+[project.scripts]
+anisub = "anisubflow.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/anisubflow"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"

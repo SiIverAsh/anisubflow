@@ -1,0 +1,33 @@
+# anisub-flow
+
+生肉番剧（`.mkv` / `.mp4`）全自动中日双语精排 `.ass` 字幕与角色术语对齐管线（与偏音声 `.lrc` 的 `koe-sub` 互补）。
+
+## 核心特性
+
+| 阶段 | 解决痛点 | 实现机制 |
+| :--- | :--- | :--- |
+| **1. 等长拆轨与抗噪** | 打斗 BGM / OP 歌声干扰、时间基漂移 | `FFmpeg` / `PyAV` 自动优选日语音轨、解析 MKV 章节 OP/ED，可选 `MDX-ONNX` / `htdemucs` / `BS-RoFormer` 样本级等长人声分离 |
+| **2. 多核/CUDA 打轴** | 急促台词吞首字、尾部幻觉刷屏 | `Silero VAD` (`speech_pad_ms=220`) 聚合语音岛并发喂入 `faster-whisper`（24 核 CPU `3×8 int8` 或 CUDA `fp16`），词级截断前导静音与切句 |
+| **3. 三级角色词表** | 主语省略翻崩、ASR 同音人名错字 | `L0` 剧集本地复用 → `L1` **Bangumi (`api.bgm.tv`)** 自动拉取角色中文译名/性别/设定并生成平假名读音 → `L2` 无代理时 DeepSeek 全集台词预扫自建词表 |
+| **4. 滑窗两步精翻** | 逐句机翻断裂、LLM 漏行并轴错位 | `前5句只读参考 + 15句强ID绑定 + 后3句原文预览`，同音专名纠错 + 18 字内字幕化精翻；不对齐自动降级 `5→1` 重试，**逐批实时 fsync 落盘 `.jsonl`** |
+| **5. 双语 + 振假名 ASS** | 白字 `.srt` 丑、微间隙闪轴 | `pysubs2` 1080p 双层描边中下双语（Layer 隔离防跳轴）、`<150ms` 闪轴自动吸附、内置 `--furigana`（`pykakasi` 送假名剥离注音），**原视频零修改** |
+
+架构与算力调优详见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)。
+
+## 快速上手 (Windows PowerShell)
+
+```powershell
+# 1. 创建虚拟环境并安装核心包 + 测试依赖（含本地 ASR 可加 --extra asr）
+uv venv
+uv pip install -e ".[dev]"
+
+# 2. 单独测试 Bangumi 角色词表自动拉取
+.\.venv\Scripts\python.exe -m anisubflow.cli glossary "[SubsPlease] Sousou no Frieren - 01 (1080p).mkv"
+
+# 3. 运行完整双语 + 振假名字幕管线（支持断网精确续跑；也可通过 --remote 卸载音轨至远端多核/GPU 节点）
+$env:DEEPSEEK_API_KEY = "sk-..."
+.\.venv\Scripts\python.exe -m anisubflow.cli run "D:\Anime\[SubsPlease] Sousou no Frieren - 01.mkv" --furigana
+
+# 4. 查看目录批处理三大指标（进度、完整性、费用与更新时间）
+.\.venv\Scripts\python.exe -m anisubflow.cli status "D:\Anime"
+```
