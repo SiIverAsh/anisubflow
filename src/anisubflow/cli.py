@@ -44,6 +44,8 @@ def _build_parser() -> argparse.ArgumentParser:
         default="inline",
         help="振假名排版模式: inline (高兼容行内小字) | ruby (悬浮顶注)",
     )
+    p_run.add_argument("--signs", action="store_true", help="开启关键帧切变检测 + ONNX 日语画面硬字顶部轴")
+    p_run.add_argument("--no-bilingual-signs", action="store_true", help="顶部画面字仅输出中文译文")
     p_run.add_argument("--remote", default=None, help="远端 SSH 算力节点 (仅上传 ~8MB 压缩音轨跑 Stage 1-2)")
     p_run.add_argument("--remote-port", type=int, default=None, help="远端 SSH 端口")
     p_run.add_argument(
@@ -91,6 +93,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
         cfg.glossary.proxy = args.proxy
     cfg.ass.furigana = bool(args.furigana)
     cfg.ass.furigana_mode = args.furigana_mode
+    cfg.signs.enabled = bool(args.signs)
+    cfg.signs.bilingual_signs = not bool(args.no_bilingual_signs)
     if args.remote:
         cfg.remote.ssh_target = args.remote
     if args.remote_port is not None:

@@ -137,6 +137,32 @@ class SubtitleSegment:
 
 
 @dataclass(slots=True)
+class SignSegment:
+    id: int
+    start_ms: int
+    end_ms: int
+    ja_text: str
+    zh_text: str = ""
+    confidence: float = 1.0
+    region: str = "top"  # top | center
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, raw: dict[str, Any]) -> SignSegment:
+        return cls(
+            id=int(raw["id"]),
+            start_ms=int(raw["start_ms"]),
+            end_ms=int(raw["end_ms"]),
+            ja_text=str(raw.get("ja_text", "")),
+            zh_text=str(raw.get("zh_text", "")),
+            confidence=float(raw.get("confidence", 1.0)),
+            region=str(raw.get("region", "top")),
+        )
+
+
+@dataclass(slots=True)
 class CharacterEntry:
     ja_name: str
     zh_name: str
@@ -199,8 +225,10 @@ class PipelineManifest:
     total_batches: int = 0
     repaired_jsonl_lines: int = 0
     glossary_hits: int = 0
+    signs_count: int = 0
     snap_adjustments: int = 0
     asr_elapsed_s: float = 0.0
+    signs_elapsed_s: float = 0.0
     translate_elapsed_s: float = 0.0
     prompt_tokens: int = 0
     completion_tokens: int = 0

@@ -14,6 +14,7 @@ from anisubflow.remote.ssh_worker import offload_asr_via_ssh
 from anisubflow.stages.s1_preprocess import run_stage1_preprocess
 from anisubflow.stages.s2_transcribe import run_stage2_transcribe
 from anisubflow.stages.s3_glossary import run_stage3_glossary
+from anisubflow.stages.s3b_signs import run_stage3b_signs
 from anisubflow.stages.s4_translate import TranslationStats, run_stage4_translate
 from anisubflow.stages.s5_render_ass import run_stage5_render_ass
 
@@ -42,9 +43,10 @@ def format_metrics_summary(manifest: PipelineManifest) -> str:
         asr_speed = "已命中缓存" if manifest.total_lines > 0 else "-"
 
     zh_rate = f"{pct:.1f}%" if total > 0 else "-"
+    signs_info = f" | 画面字={manifest.signs_count}" if manifest.signs_count > 0 else ""
     return (
         f"① 进度: Stage={manifest.current_stage} | 批次={manifest.completed_batches}/{manifest.total_batches} "
-        f"| 台词={done}/{total} ({pct:.1f}%)\n"
+        f"| 台词={done}/{total} ({pct:.1f}%){signs_info}\n"
         f"② 完整性: ID对齐=100% | 中译非空率={zh_rate} | 术语命中={manifest.glossary_hits} "
         f"| 防闪轴修正={manifest.snap_adjustments} | JSONL自愈残行={manifest.repaired_jsonl_lines}\n"
         f"③ 速度与成本: ASR={asr_speed} | 精翻吞吐={speed_str} "
@@ -137,6 +139,27 @@ def run_pipeline(
     if stop_after == "s3":
         return manifest
 
+    # --- Optional Stage 3b: Keyframe change detection + ONNX Japanese screen signs ---
+    signs = []
+    signs_p_tok = 0
+    signs_c_tok = 0
+    if cfg.signs.enabled:
+        log_fn("[Stage 3b/5] 关键帧切变驻留检测 + PP-OCRv6 画面硬字提取...")
+        signs, signs_elapsed, signs_p_tok, signs_c_tok = run_stage3b_signs(
+            input_path=input_path,
+            work_dir=work_dir,
+            asr_segments=segments,
+            glossary=glossary,
+            total_duration_ms=duration_ms,
+            cfg=cfg,
+            dry_run_translate=dry_run_translate,
+        )
+        manifest.signs_count = len(signs)
+        if signs_elapsed > 0:
+            manifest.signs_elapsed_s = signs_elapsed
+        manifest.save(state_path)
+        log_fn(f"  -> 共提取有效画面硬字 {len(signs)} 处 (耗时 {manifest.signs_elapsed_s:.1f}s)")
+
     # --- Stage 4: Sliding-window 2-step LLM translation with per-batch JSONL checkpointing ---
     log_fn("[Stage 4/5] 15 句滑窗两步精翻与同音纠错 (逐批实时落盘)...")
     manifest.current_stage = "s4_in_progress"
@@ -169,9 +192,13 @@ def run_pipeline(
     manifest.translated_lines = sum(1 for s in segments if s.zh)
     manifest.repaired_jsonl_lines += tr_stats.repaired_jsonl_lines
     manifest.glossary_hits = tr_stats.glossary_hits
-    manifest.prompt_tokens = tr_stats.prompt_tokens
-    manifest.completion_tokens = tr_stats.completion_tokens
-    manifest.estimated_cost_rmb = tr_stats.estimated_cost_rmb
+    manifest.prompt_tokens = tr_stats.prompt_tokens + signs_p_tok
+    manifest.completion_tokens = tr_stats.completion_tokens + signs_c_tok
+    manifest.estimated_cost_rmb = round(
+        (manifest.prompt_tokens / 1_000_000.0) * cfg.llm.input_price_per_m_rmb
+        + (manifest.completion_tokens / 1_000_000.0) * cfg.llm.output_price_per_m_rmb,
+        4,
+    )
     if tr_stats.elapsed_s > 0:
         manifest.translate_elapsed_s = round(tr_stats.elapsed_s, 2)
     manifest.current_stage = "s4_done"
@@ -179,10 +206,10 @@ def run_pipeline(
     if stop_after == "s4":
         return manifest
 
-    # --- Stage 5: Bilingual fansub ASS + optional okurigana-aware furigana ---
+    # --- Stage 5: Bilingual fansub ASS + optional okurigana-aware furigana + top signs ---
     desired_ass = output_ass or input_path.with_name(f"{input_path.stem}.zh-ja.ass")
-    log_fn(f"[Stage 5/5] 渲染双层描边双语 ASS (furigana={cfg.ass.furigana})...")
-    final_ass, snap_count = run_stage5_render_ass(segments, desired_ass, cfg)
+    log_fn(f"[Stage 5/5] 渲染双层描边双语 ASS (furigana={cfg.ass.furigana}, signs={len(signs)})...")
+    final_ass, snap_count = run_stage5_render_ass(segments, desired_ass, cfg, signs=signs)
 
     manifest.snap_adjustments = snap_count
     manifest.output_ass = str(final_ass)

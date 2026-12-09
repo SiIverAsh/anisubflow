@@ -147,10 +147,24 @@ class ASSConfig:
     font_size_zh: int = 58
     font_size_jp: int = 34
     font_size_ruby: int = 19
+    font_size_sign_zh: int = 46
+    font_size_sign_jp: int = 28
     play_res_x: int = 1920
     play_res_y: int = 1080
     snap_gap_ms: int = 150
     min_duration_ms: int = 750
+
+
+@dataclass(slots=True)
+class SignsConfig:
+    enabled: bool = False
+    sample_fps: float = 2.0
+    tile_diff_threshold: float = 18.0
+    min_hold_ms: int = 600
+    edge_density_min: float = 0.012
+    ocr_min_score: float = 0.78
+    refine_boundaries: bool = True
+    bilingual_signs: bool = True
 
 
 @dataclass(slots=True)
@@ -171,6 +185,7 @@ class PipelineConfig:
     glossary: GlossaryConfig = field(default_factory=GlossaryConfig)
     llm: LLMConfig = field(default_factory=LLMConfig)
     ass: ASSConfig = field(default_factory=ASSConfig)
+    signs: SignsConfig = field(default_factory=SignsConfig)
     remote: RemoteConfig = field(default_factory=RemoteConfig)
     overwrite_output: bool = False
     work_dir: Path | None = None
@@ -186,7 +201,7 @@ class PipelineConfig:
     def from_toml(cls, path: Path) -> PipelineConfig:
         cfg = cls()
         raw = tomllib.loads(path.read_text(encoding="utf-8"))
-        for section_name in ("compute", "separation", "asr", "glossary", "llm", "ass", "remote"):
+        for section_name in ("compute", "separation", "asr", "glossary", "llm", "ass", "signs", "remote"):
             sub = getattr(cfg, section_name)
             for k, v in raw.get(section_name, {}).items():
                 if hasattr(sub, k):

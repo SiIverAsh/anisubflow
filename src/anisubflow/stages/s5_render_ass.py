@@ -10,7 +10,7 @@ import pykakasi  # type: ignore[import-not-found]
 import pysubs2  # type: ignore[import-not-found]
 
 from anisubflow.config import ASSConfig, PipelineConfig
-from anisubflow.models import SubtitleSegment, safe_output_path
+from anisubflow.models import SignSegment, SubtitleSegment, safe_output_path
 
 _KANJI_RE = re.compile(r"[\u4e00-\u9fff々〆ヵヶ]")
 
@@ -59,7 +59,11 @@ def split_okurigana(orig: str, hira: str) -> tuple[str, str, str, str]:
     return prefix, core_orig, core_hira, suffix
 
 
-def format_jp_with_inline_furigana(text: str, ruby_font_size: int = 20) -> str:
+def format_jp_with_inline_furigana(
+    text: str,
+    ruby_font_size: int = 20,
+    reset_style: str = "JP-Sub",
+) -> str:
     """Render compact okurigana-aware inline furigana: 食{\\fs20}(た){\\rJP-Sub}べる."""
     if not text.strip() or not contains_kanji(text):
         return text
@@ -76,7 +80,7 @@ def format_jp_with_inline_furigana(text: str, ruby_font_size: int = 20) -> str:
             hira = "きょう"
         prefix, core, reading, suffix = split_okurigana(orig, hira)
         if core and reading:
-            parts.append(f"{prefix}{core}{{\\fs{ruby_font_size}}}({reading}){{\\rJP-Sub}}{suffix}")
+            parts.append(f"{prefix}{core}{{\\fs{ruby_font_size}}}({reading}){{\\r{reset_style}}}{suffix}")
         else:
             parts.append(orig)
     return "".join(parts)
@@ -222,6 +226,36 @@ def _build_fansub_styles(subs: pysubs2.SSAFile, ass_cfg: ASSConfig) -> tuple[int
         marginr=20,
         marginv=jp_margin_v,
     )
+
+    # Top-screen annotation styles for Signs / Title Cards / Phone SMS (Alignment=8 Top-Center)
+    subs.styles["ZH-Sign"] = pysubs2.SSAStyle(
+        fontname=ass_cfg.font_zh,
+        fontsize=ass_cfg.font_size_sign_zh,
+        primarycolor=pysubs2.Color(255, 246, 224, 0),
+        outlinecolor=pysubs2.Color(24, 30, 46, 12),
+        backcolor=pysubs2.Color(0, 0, 0, 130),
+        bold=True,
+        outline=2.4,
+        shadow=1.1,
+        alignment=pysubs2.Alignment.TOP_CENTER,
+        marginl=80,
+        marginr=80,
+        marginv=24,
+    )
+    subs.styles["JP-Sign"] = pysubs2.SSAStyle(
+        fontname=ass_cfg.font_jp,
+        fontsize=ass_cfg.font_size_sign_jp,
+        primarycolor=pysubs2.Color(226, 236, 250, 18),
+        outlinecolor=pysubs2.Color(20, 26, 40, 25),
+        backcolor=pysubs2.Color(0, 0, 0, 140),
+        bold=False,
+        outline=1.8,
+        shadow=0.8,
+        alignment=pysubs2.Alignment.TOP_CENTER,
+        marginl=80,
+        marginr=80,
+        marginv=24 + ass_cfg.font_size_sign_zh + 8,
+    )
     subs.styles.pop("Default", None)
     return zh_margin_v, jp_margin_v
 
@@ -230,6 +264,7 @@ def run_stage5_render_ass(
     segments: list[SubtitleSegment],
     desired_ass_path: Path,
     cfg: PipelineConfig,
+    signs: list[SignSegment] | None = None,
 ) -> tuple[Path, int]:
     """Render bilingual .zh-ja.ass (with optional furigana) safely without touching original media."""
     out_path = safe_output_path(desired_ass_path, overwrite=cfg.overwrite_output)
@@ -285,6 +320,39 @@ def run_stage5_render_ass(
                         jp_line, seg.start_ms, seg.end_ms, cfg.ass, jp_margin_v
                     )
                 )
+
+    for sign in signs or []:
+        zh_s = sign.zh_text.strip()
+        jp_s = sign.ja_text.strip()
+        if zh_s:
+            subs.events.append(
+                pysubs2.SSAEvent(
+                    start=sign.start_ms,
+                    end=sign.end_ms,
+                    style="ZH-Sign",
+                    layer=3,
+                    text=zh_s,
+                )
+            )
+        if jp_s and cfg.signs.bilingual_signs:
+            rendered_sign_jp = (
+                format_jp_with_inline_furigana(
+                    jp_s,
+                    ruby_font_size=max(14, round(cfg.ass.font_size_sign_jp * 0.58)),
+                    reset_style="JP-Sign",
+                )
+                if (cfg.ass.furigana and cfg.ass.furigana_mode == "inline")
+                else jp_s
+            )
+            subs.events.append(
+                pysubs2.SSAEvent(
+                    start=sign.start_ms,
+                    end=sign.end_ms,
+                    style="JP-Sign",
+                    layer=2,
+                    text=rendered_sign_jp,
+                )
+            )
 
     subs.save(str(out_path), encoding="utf-8")
     return out_path, snap_count

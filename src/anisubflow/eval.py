@@ -122,7 +122,7 @@ def load_utterances(path: Path) -> list[TimedUtterance]:
     if "ZH-Main" in styles_present or "JP-Sub" in styles_present:
         by_span: dict[tuple[int, int], TimedUtterance] = {}
         for ev in subs.events:
-            if ev.is_comment or ev.style == "JP-Ruby":
+            if ev.is_comment or ev.style in ("JP-Ruby", "ZH-Sign", "JP-Sign"):
                 continue
             key = (ev.start, ev.end)
             cleaned = _clean_caption_text(ev.text)
